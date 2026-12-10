@@ -1,0 +1,20 @@
+{
+  "batch": "turn-20261210-complete-parallel",
+  "policy": "parallel",
+  "requests": [
+    {
+      "job": "recoveryA",
+      "export": "evacuation",
+      "stream": 1,
+      "layout": {"model": "atlas", "revision": "tile-1", "page_bytes": 8},
+      "minimum": 1
+    },
+    {
+      "job": "recoveryB",
+      "export": "evacuation",
+      "stream": 2,
+      "layout": {"model": "atlas", "revision": "tile-1", "page_bytes": 8},
+      "minimum": 1
+    }
+  ]
+}

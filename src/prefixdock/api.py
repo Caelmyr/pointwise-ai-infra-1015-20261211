@@ -3,10 +3,17 @@ from urllib.parse import parse_qs, urlsplit
 import json
 
 from .pagebook.contracts import TensorLayout
-from .restore.contracts import Request
+from .restore.contracts import BatchRequest, Request
 
 ROUTES = ('GET /healthz', 'GET /routes', 'POST /exports', 'GET /exports',
-          'POST /handoff', 'POST /release', 'GET /pool')
+          'GET /positions', 'GET /position', 'GET /events',
+          'POST /handoff', 'POST /handoff-batch', 'POST /batch-preview',
+          'POST /release', 'GET /pool')
+
+
+def _optional_int(options, key):
+    value = options.get(key)
+    return int(value) if value is not None else None
 
 
 def route(registry, restorer, method, path, payload):
@@ -26,12 +33,44 @@ def route(registry, restorer, method, path, payload):
                 return 201, registry.ingest(name, [payload])
             case 'GET', '/exports':
                 return 200, registry.load(name) if name else registry.listing()
+            case 'GET', '/positions':
+                if not name:
+                    raise ValueError('export query parameter required')
+                return 200, {'export': name,
+                             'positions': registry.positions(name, _optional_int(options, 'stream'))}
+            case 'GET', '/position':
+                if not name:
+                    raise ValueError('export query parameter required')
+                stream = _optional_int(options, 'stream')
+                pages = _optional_int(options, 'pages')
+                if stream is None or pages is None:
+                    raise ValueError('stream and pages query parameters required')
+                return 200, registry.position(name, stream, pages,
+                                              _optional_int(options, 'generation'))
+            case 'GET', '/events':
+                if not name:
+                    raise ValueError('export query parameter required')
+                return 200, registry.classification(name)
             case 'POST', '/handoff':
                 args = json.loads(payload)
                 args['layout'] = TensorLayout(**args['layout'])
                 return 201, restorer.handoff(Request(**args))
+            case 'POST', '/handoff-batch':
+                spec = BatchRequest.from_dict(json.loads(payload))
+                return 201, restorer.handoff_batch(spec)
+            case 'POST', '/batch-preview':
+                spec = BatchRequest.from_dict(json.loads(payload))
+                return 200, restorer.batch_preview(spec)
             case 'POST', '/release':
-                return 200, restorer.pool.release(options.get('job'))
+                body = json.loads(payload) if payload else {}
+                job = options.get('job') or body.get('job')
+                ticket = (options.get('ticket') or options.get('counter')
+                          or body.get('ticket') or body.get('counter'))
+                if not job:
+                    raise ValueError('job required for release')
+                if ticket is not None:
+                    return 200, restorer.pool.release_ticket(job, int(ticket))
+                return 200, restorer.pool.release(job)
             case 'GET', '/pool':
                 return 200, restorer.pool.audit()
             case _:

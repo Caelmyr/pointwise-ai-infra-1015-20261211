@@ -19,8 +19,8 @@ class CursorGrid:
             raise ValueError('seal position outside supported range')
         if length > session.next_contiguous or any(index < length for index in session.conflicts):
             raise ValueError('seal does not cover a unique contiguous prefix')
-        rows = (session.pages[index] for index in range(length))
-        if merkle_input(rows) != reported:
+        page_rows = [session.pages[index] for index in range(length)]
+        if merkle_input(page_rows) != reported:
             raise ValueError('seal digest mismatch')
         key = session.stream, session.generation, length
         previous = self.rows.get(key)
@@ -39,6 +39,10 @@ class CursorGrid:
             if stream not in current or (generation, pages) > (current[stream].generation, current[stream].pages):
                 current[stream] = row
         return [asdict(current[stream]) for stream in sorted(current)]
+
+    def positions(self):
+        """Every independently verified seal position, in stable order."""
+        return self.audit()
 
     def audit(self):
         return [asdict(self.rows[key]) for key in sorted(self.rows)]

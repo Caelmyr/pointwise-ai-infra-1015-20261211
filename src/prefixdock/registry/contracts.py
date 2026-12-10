@@ -22,6 +22,9 @@ class Export:
         for raw in report['latest']:
             if Prefix.from_dict(raw).export != key:
                 raise ValueError('foreign candidate in report')
+        for raw in report.get('positions', ()):
+            if raw.get('export') != key:
+                raise ValueError('foreign position in report')
         payload = canonical(report)
         return cls(key, payload, sha256(payload).hexdigest())
 

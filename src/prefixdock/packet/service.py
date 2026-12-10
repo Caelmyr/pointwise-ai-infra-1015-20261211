@@ -1,7 +1,7 @@
 from pathlib import Path
 from zlib import crc32
 
-from .contracts import CHECKSUM, HEADER, Kind, MAX_BODY, SYNC
+from .contracts import CHECKSUM, GENERATION_PREFIX, HEADER, Kind, MAX_BODY, SYNC
 from .decode import Decoder
 
 
@@ -19,6 +19,12 @@ def encode(kind, stream, number, payload=b''):
         raise ValueError('invalid frame elements')
     header = HEADER.pack(SYNC, len(payload), int(Kind(kind)), stream, number)
     return header + payload + CHECKSUM.pack(crc32(payload, crc32(header)))
+
+
+def encode_genpage(stream, position, generation, page):
+    if not 1 <= generation < 2**32:
+        raise ValueError('invalid page generation')
+    return encode(Kind.GENPAGE, stream, position, GENERATION_PREFIX.pack(generation) + page)
 
 
 def read_blocks(path, width):

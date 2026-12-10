@@ -6,11 +6,14 @@ from ..packet.service import frame_index
 from ..restore.contracts import Request
 from ..seal.service import analyze
 from .contracts import LAYOUT, Workload
-from .producer import generate, irregular, paired
+from .producer import generate, generation_replay, irregular, paired
 
 
-def write_example(path, with_gap):
-    page_stream = paired(with_gap)
+def write_example(path, with_gap=False, with_gen=False):
+    if with_gen:
+        page_stream = generation_replay()
+    else:
+        page_stream = paired(with_gap)
     with open(path, 'xb') as handle:
         handle.write(page_stream)
     return {'path': str(path), 'bytes': len(page_stream), 'records': len(frame_index([page_stream]))}

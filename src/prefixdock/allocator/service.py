@@ -18,6 +18,12 @@ class Pool:
     def release(self, job):
         return {'job': checked_id(job), 'released': self.slots.release(job)}
 
+    def release_ticket(self, job, counter):
+        return self.slots.release_ticket(checked_id(job), counter)
+
+    # Callback-style alias for ticket-scoped release notifications.
+    release_callback = release_ticket
+
     def audit(self):
         cursor = 0
         free = []

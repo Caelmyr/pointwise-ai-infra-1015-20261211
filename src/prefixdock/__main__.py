@@ -8,7 +8,7 @@ from .api import listen
 from .packet.service import frame_index, inspect_range, read_blocks
 from .pagebook.contracts import TensorLayout
 from .registry.service import Registry
-from .restore.contracts import Request
+from .restore.contracts import BatchRequest, Request
 from .restore.service import Restorer
 from .workloads.service import bench, demo, fuzz, layers, truncations, write_example
 
@@ -43,6 +43,16 @@ def run(args=None):
     gen.add_argument('pages', type=int)
     gen.add_argument('streams', type=int)
     actions.add_parser('pool-check')
+    positions = actions.add_parser('positions')
+    positions.add_argument('export')
+    positions.add_argument('stream', type=int, nargs='?')
+    position = actions.add_parser('position')
+    position.add_argument('export')
+    position.add_argument('stream', type=int)
+    position.add_argument('pages', type=int)
+    position.add_argument('--generation', type=int, default=None)
+    events = actions.add_parser('events')
+    events.add_argument('export')
     for name in ('handoff', 'preview', 'verify-ticket', 'observe'):
         handoff = actions.add_parser(name)
         handoff.add_argument('job')
@@ -52,7 +62,18 @@ def run(args=None):
         handoff.add_argument('--revision', default='tile-1')
         handoff.add_argument('--page-bytes', type=int, default=8)
         handoff.add_argument('--minimum', type=int, default=1)
-    actions.add_parser('release').add_argument('job')
+    batch_preview = actions.add_parser('batch-preview', aliases=('preview-batch',))
+    batch_preview.add_argument('request_file')
+    handoff_batch = actions.add_parser(
+        'handoff-batch',
+        aliases=('batch', 'joint', 'multi', 'multi-handoff', 'handoff-multi',
+                 'batch-handoff', 'joint-handoff', 'turn-handoff'))
+    handoff_batch.add_argument('request_file')
+    release = actions.add_parser('release')
+    release.add_argument('job')
+    release.add_argument('ticket_pos', nargs='?', type=int, default=None,
+                         metavar='TICKET')
+    release.add_argument('--ticket', '--counter', dest='ticket', type=int, default=None)
     actions.add_parser('pool')
     actions.add_parser('demo')
     check = actions.add_parser('fuzz')
@@ -63,7 +84,9 @@ def run(args=None):
     timer.add_argument('--repeats', type=int, default=3)
     fixture = actions.add_parser('sample')
     fixture.add_argument('path')
-    fixture.add_argument('--gap', action='store_true')
+    fixture_mode = fixture.add_mutually_exclusive_group()
+    fixture_mode.add_argument('--gap', action='store_true')
+    fixture_mode.add_argument('--gen', action='store_true')
     api = actions.add_parser('listen')
     api.add_argument('--bind', default='127.0.0.1')
     api.add_argument('--port', type=int, default=8080)
@@ -79,13 +102,18 @@ def run(args=None):
 
 
 def execute(op):
+    if op.action in ('batch', 'joint', 'multi', 'multi-handoff', 'handoff-multi',
+                     'batch-handoff', 'joint-handoff', 'turn-handoff'):
+        op.action = 'handoff-batch'
+    if op.action == 'preview-batch':
+        op.action = 'batch-preview'
     match op.action:
         case 'bench':
             return bench(op.pages, op.repeats)
         case 'fuzz':
             return fuzz(op.runs, op.seed)
         case 'sample':
-            return write_example(op.path, op.gap)
+            return write_example(op.path, op.gap, op.gen)
         case 'frame-range':
             return inspect_range(op.file, op.start, op.stop)
         case 'fault-replay':
@@ -110,6 +138,13 @@ def execute(op):
             return registry.listing(after=op.after)
         case 'verify-exports':
             return registry.quarantine()
+        case 'positions':
+            return {'export': op.export,
+                    'positions': registry.positions(op.export, op.stream)}
+        case 'position':
+            return registry.position(op.export, op.stream, op.pages, op.generation)
+        case 'events':
+            return registry.classification(op.export)
     pool = Pool(op.directory / 'failover.db', op.capacity)
     restorer = Restorer(registry, pool)
     match op.action:
@@ -118,7 +153,19 @@ def execute(op):
             action = {'handoff': restorer.handoff, 'preview': restorer.preview, 'verify-ticket': restorer.verify,
                       'observe': restorer.session_observation}
             return action[op.action](req)
+        case 'batch-preview' | 'handoff-batch' | 'batch':
+            if op.request_file == '-':
+                document = json.loads(sys.stdin.read())
+            else:
+                document = json.loads(Path(op.request_file).read_text())
+            spec = BatchRequest.from_dict(document)
+            if op.action == 'batch-preview':
+                return restorer.batch_preview(spec)
+            return restorer.handoff_batch(spec)
         case 'release':
+            counter = op.ticket if op.ticket is not None else op.ticket_pos
+            if counter is not None:
+                return pool.release_ticket(op.job, counter)
             return pool.release(op.job)
         case 'pool-check':
             return pool.checks()

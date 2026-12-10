@@ -21,6 +21,52 @@ class Registry:
     def candidates(self, name, stream):
         return eligible_in(self.load(name), stream)
 
+    def positions(self, name, stream=None):
+        """All verified seal positions for an export, optionally one stream."""
+        document = self.load(name)
+        rows = document.get('positions')
+        if rows is None:
+            # Records written before multi-position indexing only keep latest.
+            rows = document['latest']
+        if stream is not None:
+            if not 1 <= stream <= 255:
+                raise ValueError('invalid stream')
+            rows = [row for row in rows if row['stream'] == stream]
+        return rows
+
+    def position(self, name, stream, pages, generation=None):
+        if not 1 <= pages <= 16384:
+            raise ValueError('invalid sealed page count')
+        document = self.load(name)
+        rows = document.get('positions')
+        if rows is None:
+            rows = document['latest']
+        rows = [row for row in rows if row['stream'] == stream]
+        matches = [row for row in rows if row['pages'] == pages
+                   and (generation is None or row['generation'] == generation)]
+        if not matches:
+            available = sorted({(row['generation'], row['pages']) for row in rows})
+            raise KeyError(
+                f'no verified position stream={stream} pages={pages} available={available}')
+        result = dict(matches[0])
+        catalog = document.get('page_catalog', [])
+        result['page_ranges'] = [
+            {'position': item['position'], 'checksum': item['checksum'],
+             'start': item['start'], 'stop': item['stop']}
+            for item in catalog
+            if item['stream'] == stream and item['generation'] == result['generation']
+            and item['position'] < pages
+        ]
+        return result
+
+    def classification(self, name):
+        document = self.load(name)
+        return {'export': name,
+                'page_outcomes': document.get('page_outcomes', {}),
+                'page_events': document.get('page_events', [])}
+
+    list_positions = positions
+
     def listing(self, *, after='', limit=100):
         if not 1 <= limit <= 500:
             raise ValueError('registry page outside supported range')
@@ -33,8 +79,10 @@ class Registry:
         entry = self.load(name)
         active = sum(not item['closed'] for item in entry['sessions'])
         ready = sum(row['pages'] for row in entry['latest'])
+        positions = entry.get('positions', entry['latest'])
         return {'export': name, 'digest': entry['digest'], 'active_streams': active,
-                'restorable_pages': ready, 'faults': entry['stats'].get('faults', 0)}
+                'restorable_pages': ready, 'seal_positions': len(positions),
+                'faults': entry['stats'].get('faults', 0)}
 
     def quarantine(self):
         checked, bad = [], []

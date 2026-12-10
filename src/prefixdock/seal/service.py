@@ -7,11 +7,13 @@ from ..pagebook.service import PageBook
 from .verify import CursorGrid
 
 
-def analyze(export, chunks, fault_cap=30):
+def analyze(export, chunks, fault_cap=30, event_cap=256):
     checked_id(export)
     if not 0 <= fault_cap <= 1000:
         raise ValueError('invalid error sample limit')
-    book = PageBook()
+    if not 0 <= event_cap <= 10000:
+        raise ValueError('invalid event sample limit')
+    book = PageBook(event_cap=event_cap)
     grid = CursorGrid(export)
     count = Counter()
     sample = deque(maxlen=fault_cap)
@@ -31,8 +33,12 @@ def analyze(export, chunks, fault_cap=30):
                 reason = str(exc)
         sample.append({'start': block.start, 'stop': block.stop, 'reason': reason})
         count['faults'] += 1
+    classification = book.classification()
     return {'export': export, 'stats': dict(count), 'errors': list(sample),
-            'sessions': book.status(), 'latest': grid.latest()}
+            'sessions': book.status(), 'latest': grid.latest(),
+            'positions': grid.positions(), 'page_catalog': book.catalog(),
+            'page_outcomes': classification['outcomes'],
+            'page_events': classification['events']}
 
 
 def eligible_in(report, stream, *, model=None, revision=None):

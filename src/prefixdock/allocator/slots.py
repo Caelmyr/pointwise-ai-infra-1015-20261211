@@ -59,6 +59,28 @@ class SlotLedger:
         with self.mutation() as conn:
             return bool(conn.execute('DELETE FROM grants WHERE job = ?', (job,)).rowcount)
 
+    def release_ticket(self, job, counter):
+        """Release only the grant whose monotone ticket counter matches.
+
+        A late release callback for an older ticket must never delete a newer
+        grant held by the same task identifier after a restart/re-handoff.
+        """
+        if type(counter) is not int or counter < 1:
+            raise ValueError('invalid ticket counter')
+        with self.mutation() as conn:
+            row = conn.execute('SELECT counter FROM grants WHERE job = ?', (job,)).fetchone()
+            if row is None:
+                return {'job': job, 'released': False, 'reason': 'unknown_job',
+                        'presented_counter': counter, 'active_counter': None}
+            active_counter = row[0]
+            if active_counter != counter:
+                return {'job': job, 'released': False, 'reason': 'stale_ticket',
+                        'presented_counter': counter, 'active_counter': active_counter}
+            conn.execute('DELETE FROM grants WHERE job = ? AND counter = ?', (job, counter))
+            return {'job': job, 'released': True, 'reason': 'released',
+                    'presented_counter': counter, 'active_counter': None,
+                    'released_counter': counter}
+
     def all(self):
         with closing(sqlite3.connect(self.database)) as conn:
             return [Ticket(*row) for row in conn.execute('SELECT * FROM grants ORDER BY start')]
