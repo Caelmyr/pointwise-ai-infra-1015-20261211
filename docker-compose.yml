@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:21301:8080"
+    volumes:
+      - registry:/state
+volumes:
+  registry:

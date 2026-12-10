@@ -1,0 +1,1 @@
+`complete.kv` seals stream 1 at pages 2 and 4, then seals stream 2 at page 2. `gap.kv` repeats stream 1 page 2 in place of page 3. The two captures have equal lengths and frame counts. Recreate them with the local `sample` subcommand, with `--gap` for the second capture.
